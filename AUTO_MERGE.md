@@ -40,6 +40,7 @@ allow_paths:
   - "README.md"  # readme
   - "CHANGELOG.md"  # changelog
 deny_paths:
+  - ".github/**"  # CI and Dependabot config; the check also denies these on its own
   - "db/*.ts"  # connection, URL parsing and the migration runner
   - "db/{schema,migrations}/**"  # schema and SQL migrations
   - "drizzle.config.ts"  # migration generation
