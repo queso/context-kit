@@ -6,10 +6,20 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run it replaces. Every push to main gets a
+# group of its own, because GitHub drops the older of two runs waiting in one group.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   validate:
     name: Validate
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       DATABASE_URL: sqlite:./data/ci.sqlite
 
@@ -47,29 +57,25 @@ jobs:
   postgres:
     name: Postgres
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       DATABASE_URL: postgres://context_kit:context_kit@localhost:5432/context_kit
-
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: context_kit
-          POSTGRES_PASSWORD: context_kit
-          POSTGRES_DB: context_kit
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U context_kit"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Nothing after checkout needs git auth; keep the token out of .git/config.
           persist-credentials: false
+
+      # A `services:` container would hold up the first step until its health check passes.
+      # This way the pull and startup overlap with the install. The data is thrown away with
+      # the job, so it lives in memory and skips fsync.
+      - name: Start Postgres in the background
+        run: |
+          nohup docker run --detach --name postgres --publish 5432:5432 \
+            --env POSTGRES_USER=context_kit --env POSTGRES_PASSWORD=context_kit --env POSTGRES_DB=context_kit \
+            --tmpfs /var/lib/postgresql/data \
+            postgres:17 -c fsync=off >"$RUNNER_TEMP/postgres.log" 2>&1 </dev/null &
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -80,6 +86,19 @@ jobs:
           bun-version-file: .bun-version
 
       - run: bun install --frozen-lockfile
+
+      # Over TCP (-h): the image first runs a temporary server that listens only on the Unix
+      # socket, and pg_isready without -h would report that one as ready.
+      - name: Wait for Postgres
+        run: |
+          for _ in $(seq 1 240); do
+            if docker exec postgres pg_isready --quiet -h 127.0.0.1 -U context_kit 2>/dev/null; then exit 0; fi
+            sleep 0.25
+          done
+          echo "::error::Postgres did not accept connections within 60 seconds"
+          cat "$RUNNER_TEMP/postgres.log"
+          docker logs postgres
+          exit 1
 
       - name: Migrate
         run: bun run db:migrate
