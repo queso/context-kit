@@ -20,6 +20,10 @@ from a clone of main, so a merge does reach everyone who clones the starter afte
 Files outside `allow_paths` go to a maintainer. That includes the shadcn components, the test
 preload in `test/`, the root config files and `prd/`.
 
+How the check reads a diff: a test file is one under `__tests__/`, `test/` or `tests/`, or one named
+`*.test.*` or `*.spec.*`. An assertion line contains `expect`, `assert` or a matcher such as
+`.toBe`. The route rule matches single added and removed lines in every file of the PR.
+
 ```yaml
 max_changed_lines: 200  # small enough to read in one sitting
 max_changed_files: 8  # keeps a verdict to one focused change
@@ -57,6 +61,6 @@ deny_kinds:
   - test_deleted_skipped_or_loosened  # deleted test, added skip/only, or fewer assertion lines
   - expected_value_edited  # a removed or edited assertion line in a test file
   # new or changed route handler or server action:
-  - route_action_added_or_changed  # diff matches export ((async )?function|const) (GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)\b|['"]use server['"]
+  - route_action_added_or_changed  # diff matches export ((async )?function|const) (GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)\b|export (const )?\{[^}]*\b(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)\b|['"]use server['"]
   - missing_issue_reference  # PR body must say Refs #n to an issue labelled agent
 ```
