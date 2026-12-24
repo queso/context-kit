@@ -10,19 +10,21 @@ from a clone of main, so a merge does reach everyone who clones the starter afte
 ## What "would merge" requires
 
 - `Validate`, `Postgres` and `OKtoMerge / Review` each concluded `success` on the PR head. All three
-  run on every PR. `neutral` and `skipped` do not count as success.
+  run on every PR to main. `neutral` and `skipped` do not count as success.
 - At most 200 changed lines and 8 files.
 - Every file is in `allow_paths` and none is in `deny_paths`. `.github/**` and agent instruction
   files are always denied.
 - No dependency change, no test deleted, skipped or loosened, no assertion line edited, no route
   handler or server action added or changed, and a `Refs #n` to an issue labelled `agent`.
 
-Files outside `allow_paths` go to a maintainer. That includes the shadcn components, the test
-preload in `test/`, the root config files and `prd/`.
+Files outside `allow_paths` go to a maintainer. That includes the shadcn components, the
+database and middleware tests, the test preload in `test/`, the root config files and `prd/`.
 
 How the check reads a diff: a test file is one under `__tests__/`, `test/` or `tests/`, or one named
 `*.test.*` or `*.spec.*`. An assertion line contains `expect`, `assert` or a matcher such as
-`.toBe`. The route rule matches single added and removed lines in every file of the PR.
+`.toBe`. The route rule matches single added and removed lines in every file of the PR. Neither rule
+sees a change inside a handler body or an expected value on a line of its own, so `route.ts` files
+are denied by path.
 
 ```yaml
 max_changed_lines: 200  # small enough to read in one sitting
@@ -34,19 +36,20 @@ required_checks:
 allow_paths:
   - "app/**"  # pages, layout, metadata and their tests
   - "lib/**"  # shared helpers and their tests
-  - "__tests__/**"  # root tests
-  - "db/__tests__/**"  # database tests; the database code itself is denied below
   - "docs/**"  # docs
   - "README.md"  # readme
   - "CHANGELOG.md"  # changelog
 deny_paths:
   - ".github/**"  # CI and Dependabot config; the check also denies these on its own
+  - "app/**/route.ts"  # route handlers: the route rule below misses body-only edits
+  - "app/api/**"  # API routes and their tests
   - "db/*.ts"  # connection, URL parsing and the migration runner
   - "db/{schema,migrations}/**"  # schema and SQL migrations
   - "drizzle.config.ts"  # migration generation
   - "instrumentation.ts"  # runs migrations at server start
   - "middleware.ts"  # CORS and rate limiting on every API request
   - "lib/{env,security-headers,rate-limiter}.ts"  # env validation, CSP and HSTS, rate limits
+  - "lib/__tests__/{env,security-headers,rate-limiter}.test.ts"  # the tests that guard them
   - "next.config.ts"  # applies the security headers
   - "**/Dockerfile*"  # container build
   - "**/docker-compose*.yml"  # local stack
