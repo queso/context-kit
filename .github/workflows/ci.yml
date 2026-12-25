@@ -62,11 +62,6 @@ jobs:
       DATABASE_URL: postgres://context_kit:context_kit@localhost:5432/context_kit
 
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # Nothing after checkout needs git auth; keep the token out of .git/config.
-          persist-credentials: false
-
       # A `services:` container would hold up the first step until its health check passes.
       # This way the pull and startup overlap with the install. The data is thrown away with
       # the job, so it lives in memory and skips fsync.
@@ -78,6 +73,11 @@ jobs:
               --tmpfs /var/lib/postgresql/data \
               postgres:17 -c fsync=off || touch "$RUNNER_TEMP/postgres.failed"
           ) >"$RUNNER_TEMP/postgres.log" 2>&1 </dev/null &
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing after checkout needs git auth; keep the token out of .git/config.
+          persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -93,7 +93,7 @@ jobs:
       # socket, and pg_isready without -h would report that one as ready.
       - name: Wait for Postgres
         run: |
-          for _ in $(seq 1 480); do
+          while [ "$SECONDS" -lt 120 ]; do
             if docker exec postgres pg_isready --quiet -h 127.0.0.1 -U context_kit 2>/dev/null; then
               # Shows whether a slow start was the pull (before "created") or the server.
               docker inspect -f 'created {{.Created}}, started {{.State.StartedAt}}' postgres
